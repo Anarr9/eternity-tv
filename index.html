@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html>
+<head>
+<style>
+* { margin: 0; padding: 0; }
+body { background: #000; width: 100vw; height: 100vh; overflow: hidden; }
+#player { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+video { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; }
+iframe { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: none; }
+</style>
+</head>
+<body>
+<div id="player"></div>
+
+<script src="https://www.youtube.com/iframe_api"></script>
+<script>
+var ytPlayer = null;
+var videoEl = null;
+var iframeEl = null;
+var currentVolume = 80;
+var apiReady = false;
+var pendingPlay = null;
+
+function onYouTubeIframeAPIReady() {
+    apiReady = true;
+    if (pendingPlay) {
+        doPlay(pendingPlay);
+        pendingPlay = null;
+    }
+}
+
+window.addEventListener('message', function(e) {
+    var data;
+    if (typeof e.data === 'string') {
+        try { data = JSON.parse(e.data); } catch(err) { return; }
+    } else {
+        data = e.data;
+    }
+    if (!data || !data.type) return;
+
+    switch (data.type) {
+        case 'play':   doPlay(data.url); break;
+        case 'stop':   doStop(); break;
+        case 'pause':  doPause(); break;
+        case 'resume': doResume(); break;
+        case 'volume': setVolume(data.volume); break;
+    }
+});
+
+function doPlay(url) {
+    if (!url) return;
+    doStop();
+
+    var ytId = getYouTubeId(url);
+    if (ytId) {
+        if (!apiReady) { pendingPlay = url; return; }
+        playYouTube(ytId);
+    } else if (isTwitch(url)) {
+        playTwitch(url);
+    } else if (isKick(url)) {
+        playKick(url);
+    } else {
+        playDirect(url);
+    }
+}
+
+function playYouTube(videoId) {
+    resetPlayerDiv();
+    ytPlayer = new YT.Player('player', {
+        width: '100%',
+        height: '100%',
+        videoId: videoId,
+        playerVars: {
+            autoplay: 1,
+            controls: 0,
+            showinfo: 0,
+            rel: 0,
+            modestbranding: 1,
+            iv_load_policy: 3,
+            fs: 0,
+            disablekb: 1,
+            playsinline: 1
+        },
+        events: {
+            onReady: function(ev) {
+                ev.target.setVolume(currentVolume);
+                ev.target.playVideo();
+            },
+            onStateChange: function(ev) {
+                // Loop: restart when video ends
+                if (ev.data === YT.PlayerState.ENDED) {
+                    ev.target.playVideo();
+                }
+            }
+        }
+    });
+}
+
+function playTwitch(url) {
+    var channel = url.match(/twitch\.tv\/([a-zA-Z0-9_]+)/);
+    if (!channel) return;
+    resetPlayerDiv();
+    iframeEl = document.createElement('iframe');
+    iframeEl.src = 'https://player.twitch.tv/?channel=' + channel[1] + '&parent=' + window.location.hostname + '&muted=false';
+    iframeEl.allow = 'autoplay; encrypted-media';
+    document.getElementById('player').appendChild(iframeEl);
+}
+
+function playKick(url) {
+    var channel = url.match(/kick\.com\/([a-zA-Z0-9_]+)/);
+    if (!channel) return;
+    resetPlayerDiv();
+    iframeEl = document.createElement('iframe');
+    iframeEl.src = 'https://player.kick.com/' + channel[1];
+    iframeEl.allow = 'autoplay; encrypted-media';
+    document.getElementById('player').appendChild(iframeEl);
+}
+
+function playDirect(url) {
+    resetPlayerDiv();
+    videoEl = document.createElement('video');
+    videoEl.src = url;
+    videoEl.autoplay = true;
+    videoEl.loop = true;
+    videoEl.volume = currentVolume / 100;
+    document.getElementById('player').appendChild(videoEl);
+}
+
+function doStop() {
+    if (ytPlayer) {
+        try { ytPlayer.destroy(); } catch(e) {}
+        ytPlayer = null;
+    }
+    if (videoEl) {
+        videoEl.pause();
+        videoEl.remove();
+        videoEl = null;
+    }
+    iframeEl = null;
+    resetPlayerDiv();
+}
+
+function doPause() {
+    if (ytPlayer && ytPlayer.pauseVideo) ytPlayer.pauseVideo();
+    if (videoEl) videoEl.pause();
+}
+
+function doResume() {
+    if (ytPlayer && ytPlayer.playVideo) ytPlayer.playVideo();
+    if (videoEl) videoEl.play();
+}
+
+function setVolume(vol) {
+    currentVolume = vol || 0;
+    if (ytPlayer && ytPlayer.setVolume) ytPlayer.setVolume(currentVolume);
+    if (videoEl) videoEl.volume = currentVolume / 100;
+}
+
+function resetPlayerDiv() {
+    var el = document.getElementById('player');
+    if (el) el.remove();
+    var div = document.createElement('div');
+    div.id = 'player';
+    div.style.cssText = 'position:absolute;top:0;left:0;width:100%;height:100%';
+    document.body.appendChild(div);
+}
+
+function getYouTubeId(url) {
+    if (!url) return null;
+    var m = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|v\/|shorts\/|live\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/);
+    return m ? m[1] : null;
+}
+
+function isTwitch(url) { return url && url.indexOf('twitch.tv') !== -1; }
+function isKick(url) { return url && url.indexOf('kick.com') !== -1; }
+</script>
+</body>
+</html>
